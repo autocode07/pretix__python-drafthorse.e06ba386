@@ -303,57 +303,92 @@ def _extract_xml_info(xml_data, level=None, metadata=None):
         for fields "author", "keywords", "title" and "subject"
     :return: Metadata and profile
     """
-
-    xml_etree = etree.fromstring(xml_data)
-    namespaces = xml_etree.nsmap
-
-    # get metadata
-    number_xpath = xml_etree.xpath(
-        "//rsm:ExchangedDocument/ram:ID", namespaces=namespaces
-    )
-    number = number_xpath[0].text
-    seller_xpath = xml_etree.xpath(
-        "//ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:Name",
-        namespaces=namespaces,
-    )
-    seller = seller_xpath[0].text
-
-    if metadata is None:
-        metadata = {}
-    pdf_metadata = {
-        "author": metadata.get("author", seller),
-        "keywords": metadata.get("keywords", "Factur-X"),
-        "title": metadata.get("title", number),
-        "subject": metadata.get("subject", number),
-        "producer": metadata.get("producer", "pypdf"),
-        "creator": metadata.get("creator", "python-drafthorse"),
+    # Parse XML
+    try:
+        xml_root = etree.fromstring(xml_data)
+    except Exception as e:
+        logger.warning(f"Failed to parse XML: {e}")
+        # Return default values if XML parsing fails
+        pdf_metadata = metadata or {}
+        return pdf_metadata, level or "BASIC"
+    
+    # Define namespaces commonly used in ZUGFeRD/Factur-X
+    namespaces = {
+        'rsm': 'urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100',
+        'ram': 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100',
+        'udt': 'urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100'
     }
-
-    # get profile
-    doc_id_xpath = xml_etree.xpath(
-        "//rsm:ExchangedDocumentContext"
-        "/ram:GuidelineSpecifiedDocumentContextParameter"
-        "/ram:ID",
-        namespaces=namespaces,
-    )
-    doc_id = doc_id_xpath[0].text
-
-    if level is None:
-        # autodetection of Factur-X profile
-        profile = doc_id.split(":")[-1]
-        if doc_id.split(":")[-1] in ["basic", "extended"]:
-            profile = doc_id.split(":")[-1]
-        elif doc_id.split(":")[-1].startswith("xrechnung"):
-            profile = "xrechnung"
-        elif doc_id.split(":")[-2] == "en16931":
-            profile = doc_id.split(":")[-2]
-            profile = profile[:2] + " " + profile[2:]
+    
+    # Extract profile level if not provided
+    profile = level
+    if not profile:
+        # Try to detect profile from XML structure/content
+        # Look for GuidelineSpecifiedDocumentContextParameter
+        context_params = xml_root.xpath('.//ram:GuidelineSpecifiedDocumentContextParameter/ram:ID', namespaces=namespaces)
+        if context_params:
+            param_value = context_params[0].text
+            if 'minimum' in param_value.lower():
+                profile = "MINIMUM"
+            elif 'basic' in param_value.lower() and 'wl' in param_value.lower():
+                profile = "BASIC WL"
+            elif 'basic' in param_value.lower():
+                profile = "BASIC"
+            elif 'en16931' in param_value.lower() or 'en 16931' in param_value.lower():
+                profile = "EN 16931"
+            elif 'extended' in param_value.lower():
+                profile = "EXTENDED"
+            elif 'xrechnung' in param_value.lower():
+                profile = "XRECHNUNG"
+            else:
+                profile = "BASIC"
         else:
-            raise Exception("Invalid XML profile!")
-    else:
-        profile = level
-
-    profile = profile.upper()
-    logger.info("Factur-X profile detected from XML: %s", profile)
-
+            profile = "BASIC"
+    
+    # Initialize metadata dictionary
+    pdf_metadata = {}
+    
+    # Extract invoice information
+    try:
+        # Extract invoice number
+        invoice_numbers = xml_root.xpath('.//rsm:ExchangedDocument/ram:ID', namespaces=namespaces)
+        invoice_number = invoice_numbers[0].text if invoice_numbers else "Unknown"
+        
+        # Extract invoice date
+        invoice_dates = xml_root.xpath('.//rsm:ExchangedDocument/ram:IssueDateTime/udt:DateTimeString', namespaces=namespaces)
+        invoice_date = invoice_dates[0].text if invoice_dates else "Unknown"
+        
+        # Extract seller/supplier information
+        seller_names = xml_root.xpath('.//ram:SellerTradeParty/ram:Name', namespaces=namespaces)
+        seller_name = seller_names[0].text if seller_names else "Unknown Seller"
+        
+        # Extract buyer information  
+        buyer_names = xml_root.xpath('.//ram:BuyerTradeParty/ram:Name', namespaces=namespaces)
+        buyer_name = buyer_names[0].text if buyer_names else "Unknown Buyer"
+        
+        # Build default metadata
+        pdf_metadata = {
+            'author': seller_name,
+            'creator': 'python-drafthorse',
+            'producer': 'python-drafthorse',
+            'title': f'{seller_name}: Invoice {invoice_number}',
+            'subject': f'Factur-X invoice {invoice_number} dated {invoice_date} issued by {seller_name}',
+            'keywords': 'Factur-X, Invoice, ZUGFeRD'
+        }
+        
+    except Exception as e:
+        logger.warning(f"Failed to extract detailed XML info: {e}")
+        # Fallback to minimal metadata
+        pdf_metadata = {
+            'author': 'Unknown',
+            'creator': 'python-drafthorse', 
+            'producer': 'python-drafthorse',
+            'title': 'Factur-X Invoice',
+            'subject': 'Factur-X Invoice',
+            'keywords': 'Factur-X, Invoice, ZUGFeRD'
+        }
+    
+    # Override with user-provided metadata if available
+    if metadata:
+        pdf_metadata.update(metadata)
+    
     return pdf_metadata, profile

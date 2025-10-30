@@ -303,57 +303,5 @@ def _extract_xml_info(xml_data, level=None, metadata=None):
         for fields "author", "keywords", "title" and "subject"
     :return: Metadata and profile
     """
-
-    xml_etree = etree.fromstring(xml_data)
-    namespaces = xml_etree.nsmap
-
-    # get metadata
-    number_xpath = xml_etree.xpath(
-        "//rsm:ExchangedDocument/ram:ID", namespaces=namespaces
-    )
-    number = number_xpath[0].text
-    seller_xpath = xml_etree.xpath(
-        "//ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/ram:Name",
-        namespaces=namespaces,
-    )
-    seller = seller_xpath[0].text
-
-    if metadata is None:
-        metadata = {}
-    pdf_metadata = {
-        "author": metadata.get("author", seller),
-        "keywords": metadata.get("keywords", "Factur-X"),
-        "title": metadata.get("title", number),
-        "subject": metadata.get("subject", number),
-        "producer": metadata.get("producer", "pypdf"),
-        "creator": metadata.get("creator", "python-drafthorse"),
-    }
-
-    # get profile
-    doc_id_xpath = xml_etree.xpath(
-        "//rsm:ExchangedDocumentContext"
-        "/ram:GuidelineSpecifiedDocumentContextParameter"
-        "/ram:ID",
-        namespaces=namespaces,
-    )
-    doc_id = doc_id_xpath[0].text
-
-    if level is None:
-        # autodetection of Factur-X profile
-        profile = doc_id.split(":")[-1]
-        if doc_id.split(":")[-1] in ["basic", "extended"]:
-            profile = doc_id.split(":")[-1]
-        elif doc_id.split(":")[-1].startswith("xrechnung"):
-            profile = "xrechnung"
-        elif doc_id.split(":")[-2] == "en16931":
-            profile = doc_id.split(":")[-2]
-            profile = profile[:2] + " " + profile[2:]
-        else:
-            raise Exception("Invalid XML profile!")
-    else:
-        profile = level
-
-    profile = profile.upper()
-    logger.info("Factur-X profile detected from XML: %s", profile)
-
-    return pdf_metadata, profile
+    """TODO: Implement this function"""
+    pass

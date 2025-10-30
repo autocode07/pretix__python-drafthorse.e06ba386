@@ -13,4 +13,4 @@ class IncludedNote(Element):
 
     class Meta:
         namespace = NS_RAM
-        tag = "IncludedNote"
+        tag = 'IncludedNote'
